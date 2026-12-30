@@ -43,6 +43,7 @@
 # endif
 #else
 # include <sys/time.h>
+# include <sys/stat.h>
 # include <unistd.h>
 #endif
 
@@ -322,7 +323,14 @@ compute_revents (int fd, int sought, fd_set *rfds, fd_set *wfds, fd_set *efds)
       r = recv (fd, NULL, 0, MSG_PEEK);
       socket_errno = (r < 0) ? errno : 0;
       if (r == 0 || socket_errno == ENOTSOCK)
-        ioctl (fd, FIONREAD, &r);
+        {
+          int available;
+          if (ioctl (fd, FIONREAD, &available) == 0)
+            r = available;
+          else if (r == 0)
+            /* Readiness is known, but a failed ioctl does not prove EOF.  */
+            r = 1;
+        }
 # else
       char data[64];
       r = recv (fd, data, sizeof (data), MSG_PEEK);
@@ -332,7 +340,25 @@ compute_revents (int fd, int sought, fd_set *rfds, fd_set *wfds, fd_set *efds)
       happened |= (POLLIN | POLLRDNORM) & sought;
 
       if (r == 0)
-        happened |= POLLHUP;
+        {
+          /* A readable datagram socket can contain an empty message.  A
+             zero-length read of a regular file or device is not a hangup
+             either.  Only infer hangup here for stream sockets or pipes.  */
+          if (socket_errno == ENOTSOCK)
+            {
+              struct stat st;
+              if (fstat (fd, &st) == 0 && S_ISFIFO (st.st_mode))
+                happened |= POLLHUP;
+            }
+          else
+            {
+              int type;
+              socklen_t len = sizeof type;
+              if (getsockopt (fd, SOL_SOCKET, SO_TYPE, &type, &len) == 0
+                  && type == SOCK_STREAM)
+                happened |= POLLHUP;
+            }
+        }
 
       /* If the event happened on an unconnected server socket,
          that's fine. */

@@ -25,6 +25,8 @@
 
 #include <errno.h>
 #include <signal.h>
+#include <pthread.h>
+#include "intprops.h"
 
 /* Examine the size-NFDS file descriptor sets in RFDS, WFDS, and XFDS
    to see whether some of their descriptors are ready for reading,
@@ -51,16 +53,22 @@ pselect (int nfds, fd_set *restrict rfds,
   struct timeval *tvp;
   if (timeout)
     {
-      if (! (0 <= timeout->tv_nsec && timeout->tv_nsec < 1000000000))
+      if (timeout->tv_sec < 0
+          || ! (0 <= timeout->tv_nsec && timeout->tv_nsec < 1000000000))
         {
           errno = EINVAL;
           return -1;
         }
 
-      tv = (struct timeval) {
-        .tv_sec = timeout->tv_sec,
-        .tv_usec = (timeout->tv_nsec + 999) / 1000
-      };
+      /* Round up, but normalize the carry: select rejects tv_usec ==
+         1000000, and timeval's seconds type can be narrower than time_t.  */
+      long int usec = (timeout->tv_nsec + 999) / 1000;
+      if (INT_ADD_WRAPV (timeout->tv_sec, usec / 1000000, &tv.tv_sec))
+        {
+          errno = EOVERFLOW;
+          return -1;
+        }
+      tv.tv_usec = usec % 1000000;
       tvp = &tv;
     }
   else
@@ -70,14 +78,26 @@ pselect (int nfds, fd_set *restrict rfds,
   /* Signal mask munging should be atomic, but this is the best we can
      do in this emulation.  */
   if (sigmask)
-    pthread_sigmask (SIG_SETMASK, sigmask, &origmask);
+    {
+      int mask_error = pthread_sigmask (SIG_SETMASK, sigmask, &origmask);
+      if (mask_error)
+        {
+          errno = mask_error;
+          return -1;
+        }
+    }
 
   int select_result = select (nfds, rfds, wfds, xfds, tvp);
 
   if (sigmask)
     {
       int select_errno = errno;
-      pthread_sigmask (SIG_SETMASK, &origmask, NULL);
+      int mask_error = pthread_sigmask (SIG_SETMASK, &origmask, NULL);
+      if (mask_error && select_result >= 0)
+        {
+          errno = mask_error;
+          return -1;
+        }
       errno = select_errno;
     }
 

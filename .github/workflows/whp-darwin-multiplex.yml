@@ -1,0 +1,30 @@
+name: WHP Darwin multiplex portability
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'lib/poll.c'
+      - 'lib/pselect.c'
+      - 'modules/poll'
+      - 'modules/pselect'
+      - 'tests/test-whp-darwin-multiplex.py'
+      - '.github/workflows/whp-darwin-multiplex.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  multiplex:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: |
+            lib
+            tests
+      - name: Compile and test the actual fallback implementations
+        run: python3 tests/test-whp-darwin-multiplex.py

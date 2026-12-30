@@ -683,7 +683,15 @@ int libsigsegv_version = LIBSIGSEGV_VERSION;
      - 'ucontext_t' and 'struct __darwin_ucontext' in <sys/_types/_ucontext.h>,
      - 'struct __darwin_mcontext64' in <arm/_mcontext.h>, and
      - 'struct __darwin_arm_thread_state64' in <mach/arm/_structs.h>.  */
-#  define SIGSEGV_FAULT_STACKPOINTER  ((ucontext_t *) ucp)->uc_mcontext->__ss.__sp
+/* The ARM64e SDK makes the saved pointer fields opaque.  Use the
+   public accessor when available, including opaque-state arm64 builds.
+   Older SDKs expose the integer field directly.  */
+#  include <mach/arm/thread_status.h>
+#  ifdef arm_thread_state64_get_sp
+#   define SIGSEGV_FAULT_STACKPOINTER  arm_thread_state64_get_sp (((ucontext_t *) ucp)->uc_mcontext->__ss)
+#  else
+#   define SIGSEGV_FAULT_STACKPOINTER  ((ucontext_t *) ucp)->uc_mcontext->__ss.__sp
+#  endif
 
 # elif defined __powerpc__
 

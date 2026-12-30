@@ -1,5 +1,5 @@
 # host-cpu-c-abi.m4
-# serial 21
+# serial 22
 dnl Copyright (C) 2002-2026 Free Software Foundation, Inc.
 dnl This file is free software; the Free Software Foundation
 dnl gives unlimited permission to copy and/or distribute it,
@@ -103,6 +103,7 @@ changequote([,])dnl
          # On arm64 systems, the C compiler may be generating code in one of
          # these ABIs:
          # - aarch64 instruction set, 64-bit pointers, 64-bit 'long': arm64.
+         # - Apple pointer-authenticated C ABI: arm64e.
          # - aarch64 instruction set, 32-bit pointers, 32-bit 'long': arm64-ilp32.
          # - 32-bit instruction set, 32-bit pointers, 32-bit 'long': arm or armhf.
          AC_COMPILE_IFELSE(
@@ -122,7 +123,16 @@ changequote([,])dnl
                   #endif
                 ]])],
               [gl_cv_host_cpu_c_abi=arm64-ilp32],
-              [gl_cv_host_cpu_c_abi=arm64])],
+              [AC_COMPILE_IFELSE(
+                 [AC_LANG_SOURCE(
+                   [[#if defined __arm64e__ && defined __APPLE__ && defined __MACH__
+                      int ok;
+                     #else
+                      error fail
+                     #endif
+                   ]])],
+                 [gl_cv_host_cpu_c_abi=arm64e],
+                 [gl_cv_host_cpu_c_abi=arm64])])],
            [# Don't distinguish little-endian and big-endian arm, since they
             # don't require different machine code for simple operations and
             # since the user can distinguish them through the preprocessor
@@ -331,6 +341,10 @@ changequote([,])dnl
 
   dnl In most cases, $HOST_CPU and $HOST_CPU_C_ABI are the same.
   HOST_CPU=`echo "$gl_cv_host_cpu_c_abi" | sed -e 's/-.*//'`
+  # arm64e uses ARM64 instructions but has a distinct C ABI.
+  case "$gl_cv_host_cpu_c_abi" in
+    arm64e) HOST_CPU=arm64 ;;
+  esac
   HOST_CPU_C_ABI="$gl_cv_host_cpu_c_abi"
   AC_SUBST([HOST_CPU])
   AC_SUBST([HOST_CPU_C_ABI])
@@ -371,6 +385,9 @@ EOF
 #endif
 #ifndef __arm64__
 #undef __arm64__
+#endif
+#ifndef __arm64e__
+#undef __arm64e__
 #endif
 #ifndef __hppa__
 #undef __hppa__
@@ -508,7 +525,7 @@ changequote([,])dnl
            case "$gl_cv_host_cpu_c_abi" in
              i386 | x86_64-x32 | arm | armhf | arm64-ilp32 | hppa | ia64-ilp32 | loongarch32 | mips | mipsn32 | powerpc | riscv*-ilp32* | s390 | sparc)
                gl_cv_host_cpu_c_abi_32bit=yes ;;
-             x86_64 | alpha | arm64 | aarch64c | hppa64 | ia64 | loongarch64 | mips64 | powerpc64 | powerpc64-elfv2 | riscv*-lp64* | s390x | sparc64 )
+             x86_64 | alpha | arm64 | arm64e | aarch64c | hppa64 | ia64 | loongarch64 | mips64 | powerpc64 | powerpc64-elfv2 | riscv*-lp64* | s390x | sparc64 )
                gl_cv_host_cpu_c_abi_32bit=no ;;
              *)
                gl_cv_host_cpu_c_abi_32bit=unknown ;;

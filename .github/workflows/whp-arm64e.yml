@@ -1,0 +1,30 @@
+name: WHP Darwin ARM64e ABI
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'build-aux/config.guess'
+      - 'build-aux/config.sub'
+      - 'm4/host-cpu-c-abi.m4'
+      - 'm4/asm-underscore.m4'
+      - 'lib/sigsegv.c'
+      - 'tests/test-whp-arm64e.py'
+      - '.github/workflows/whp-arm64e.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  abi:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Autoconf on macOS if missing
+        if: runner.os == 'macOS'
+        run: command -v autoconf >/dev/null || brew install autoconf
+      - name: Check ABI detection and Darwin saved registers
+        run: python3 tests/test-whp-arm64e.py
